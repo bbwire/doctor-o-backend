@@ -12,20 +12,32 @@ return new class extends Migration
         //
         // Tests run against SQLite, and SQLite doesn't support "ALTER TABLE ... MODIFY",
         // so this migration must be a no-op there.
-        if (DB::getDriverName() === 'sqlite') {
+        $driver = DB::getDriverName();
+
+        if ($driver === 'sqlite') {
             return;
         }
 
-        DB::statement('ALTER TABLE consultations MODIFY doctor_id BIGINT UNSIGNED NULL');
+        match ($driver) {
+            'mysql' => DB::statement('ALTER TABLE consultations MODIFY doctor_id BIGINT UNSIGNED NULL'),
+            'pgsql' => DB::statement('ALTER TABLE consultations ALTER COLUMN doctor_id DROP NOT NULL'),
+            default => throw new \RuntimeException("Unsupported driver [{$driver}] for this migration."),
+        };
     }
 
     public function down(): void
     {
-        if (DB::getDriverName() === 'sqlite') {
+        $driver = DB::getDriverName();
+
+        if ($driver === 'sqlite') {
             return;
         }
 
-        DB::statement('ALTER TABLE consultations MODIFY doctor_id BIGINT UNSIGNED NOT NULL');
+        match ($driver) {
+            'mysql' => DB::statement('ALTER TABLE consultations MODIFY doctor_id BIGINT UNSIGNED NOT NULL'),
+            'pgsql' => DB::statement('ALTER TABLE consultations ALTER COLUMN doctor_id SET NOT NULL'),
+            default => throw new \RuntimeException("Unsupported driver [{$driver}] for this migration."),
+        };
     }
 };
 
