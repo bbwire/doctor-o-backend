@@ -46,81 +46,6 @@ Route::prefix('v1')->group(function () {
     Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
     Route::post('/reset-password', [AuthController::class, 'resetPassword']);
 
-    Route::get('/artisan/migrate', function () {
-        try {
-            Artisan::call('migrate', ['--force' => true]);
-            $output = Artisan::output();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Migration completed',
-                'output' => trim($output),
-            ]);
-        } catch (\Throwable $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Migration failed',
-                'error' => $e->getMessage(),
-            ], 500);
-        }
-    });
-
-    Route::get('/artisan/seed', function (Request $request) {
-        try {
-            $options = ['--force' => true];
-            $seederClass = DatabaseSeeder::class;
-
-            $requested = $request->query('class');
-            if (is_string($requested) && trim($requested) !== '') {
-                $requested = trim($requested);
-                if (str_starts_with($requested, 'Database\\Seeders\\')) {
-                    if (! preg_match('/^Database\\\\Seeders\\\\[A-Za-z][A-Za-z0-9_]*$/', $requested)) {
-                        return response()->json([
-                            'success' => false,
-                            'message' => 'Invalid seeder class name',
-                        ], 422);
-                    }
-                    $fqcn = $requested;
-                } else {
-                    if (! preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $requested)) {
-                        return response()->json([
-                            'success' => false,
-                            'message' => 'Invalid seeder class name (use e.g. BackfillPatientNumbersSeeder)',
-                        ], 422);
-                    }
-                    $fqcn = 'Database\\Seeders\\'.$requested;
-                }
-
-                if (! class_exists($fqcn) || ! is_subclass_of($fqcn, Seeder::class)) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Unknown or invalid seeder class',
-                        'class' => $fqcn,
-                    ], 422);
-                }
-
-                $options['--class'] = $fqcn;
-                $seederClass = $fqcn;
-            }
-
-            Artisan::call('db:seed', $options);
-            $output = Artisan::output();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Database seeded',
-                'seeder' => $seederClass,
-                'output' => trim($output),
-            ]);
-        } catch (\Throwable $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Seeding failed',
-                'error' => $e->getMessage(),
-            ], 500);
-        }
-    });
-
     /** Creates public/storage → storage/app/public (same as `php artisan storage:link --force`). */
     Route::get('/storage-link', function () {
         try {
@@ -140,8 +65,6 @@ Route::prefix('v1')->group(function () {
             ], 500);
         }
     });
-
-    Route::get('/cache/clear', [CacheController::class, 'clear']);
 
     // Protected routes
     Route::middleware('auth:sanctum')->group(function () {
