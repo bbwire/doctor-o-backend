@@ -29,7 +29,7 @@ Important variables:
 |----------|-------------|
 | `APP_KEY` | Required; set via `php artisan key:generate` |
 | `APP_URL` | App URL (e.g. `http://localhost:8000`) |
-| `APP_FRONTEND_URL` | PWA origin for CORS (e.g. `http://localhost:3001`) |
+| `APP_FRONTEND_URL` | PWA base URL for links such as password reset (e.g. `https://dro.ug`) |
 | `DB_CONNECTION` | `sqlite` (default), `mysql`, etc. |
 | `CONSULTATION_SLOT_INTERVAL_MINUTES` | Slot length for consultations (default `60`) |
 | `CONSULTATION_AVAILABILITY_WINDOW_DAYS` | Days ahead for availability (default `14`) |

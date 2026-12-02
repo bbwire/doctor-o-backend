@@ -19,7 +19,10 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['*'],
+    'allowed_origins' => [
+        'https://dro.ug',
+        'https://admin.dro.ug',
+    ],
 
     'allowed_origins_patterns' => [],
 
