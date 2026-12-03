@@ -106,6 +106,11 @@ class ConsultationWebrtcSignalController extends Controller
         }
 
         $signal = DB::transaction(function () use ($consultation, $sender, $validated) {
+            $sessionId = (string) ($validated['payload']['sessionId'] ?? '');
+            if ($validated['type'] === 'leave' && $this->leaveTargetsOldSession($consultation, $sender, $sessionId)) {
+                return null;
+            }
+
             $this->pruneBeforeStore($consultation, $sender, $validated['type']);
 
             return ConsultationWebrtcSignal::create([
@@ -115,6 +120,16 @@ class ConsultationWebrtcSignalController extends Controller
                 'payload' => $validated['payload'],
             ]);
         });
+
+        if ($signal === null) {
+            return response()->json([
+                'data' => [
+                    'id' => null,
+                    'type' => 'leave',
+                    'created_at' => now()->toISOString(),
+                ],
+            ], 201);
+        }
 
         $createdAtIso = $signal->created_at
             ? Carbon::parse($signal->created_at)->toISOString()
@@ -131,6 +146,24 @@ class ConsultationWebrtcSignalController extends Controller
                 'created_at' => $createdAtIso,
             ],
         ], 201);
+    }
+
+    /**
+     * A leave that arrives after this peer already started a newer session must
+     * not wipe that session. The delayed request belongs to the call they left.
+     */
+    private function leaveTargetsOldSession(Consultation $consultation, string $sender, string $sessionId): bool
+    {
+        if ($sessionId === '') {
+            return false;
+        }
+
+        return ConsultationWebrtcSignal::query()
+            ->where('consultation_id', $consultation->id)
+            ->where('sender', $sender)
+            ->whereIn('type', ['ready', 'offer'])
+            ->where('payload->sessionId', '!=', $sessionId)
+            ->exists();
     }
 
     /**

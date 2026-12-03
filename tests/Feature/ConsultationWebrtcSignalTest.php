@@ -79,6 +79,7 @@ class ConsultationWebrtcSignalTest extends TestCase
             ->assertJsonFragment([
                 'type' => 'offer',
                 'payload' => [
+                    'type' => 'offer',
                     'sdp' => 'v=0',
                     'sessionId' => 'doctor-session',
                     'forSession' => 'patient-session',
@@ -166,6 +167,49 @@ class ConsultationWebrtcSignalTest extends TestCase
         $this->assertDatabaseMissing('consultation_webrtc_signals', ['type' => 'ice-candidate']);
         $this->assertSame(1, ConsultationWebrtcSignal::query()->where('type', 'offer')->count());
         $this->assertSame('v=0-new', ConsultationWebrtcSignal::query()->first()->payload['sdp']);
+    }
+
+    public function test_a_delayed_leave_does_not_erase_the_new_session(): void
+    {
+        $consultation = Consultation::factory()->create([
+            'consultation_type' => 'video',
+            'status' => 'scheduled',
+        ]);
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'doctor-session-2'],
+        ])->assertCreated();
+
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'leave',
+            'payload' => ['sessionId' => 'doctor-session-1'],
+        ])->assertCreated();
+
+        $this->assertDatabaseMissing('consultation_webrtc_signals', [
+            'consultation_id' => $consultation->id,
+            'type' => 'leave',
+        ]);
+        $this->assertDatabaseHas('consultation_webrtc_signals', [
+            'consultation_id' => $consultation->id,
+            'sender' => 'doctor',
+            'type' => 'ready',
+        ]);
+
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'leave',
+            'payload' => ['sessionId' => 'doctor-session-2'],
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('consultation_webrtc_signals', [
+            'consultation_id' => $consultation->id,
+            'type' => 'leave',
+        ]);
+        $this->assertDatabaseMissing('consultation_webrtc_signals', [
+            'consultation_id' => $consultation->id,
+            'type' => 'ready',
+        ]);
     }
 
     public function test_ice_candidate_keeps_the_media_line(): void
