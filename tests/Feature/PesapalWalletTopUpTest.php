@@ -56,7 +56,6 @@ class PesapalWalletTopUpTest extends TestCase
 
         $response = $this->postJson('/api/v1/wallet/top-up/initiate', [
             'amount' => 5000,
-            'provider' => 'pesapal',
         ]);
 
         $response

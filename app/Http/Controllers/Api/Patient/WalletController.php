@@ -75,14 +75,13 @@ class WalletController extends Controller
         $validated = $request->validate([
             'amount' => ['required', 'numeric', 'min:1'],
             'phone_number' => ['nullable', 'string', 'max:20'],
-            'provider' => ['required', 'string'],
         ]);
 
         $topUp = $this->mobileMoneyService->initiateWalletTopUp(
             $user,
             (float) $validated['amount'],
             (string) ($validated['phone_number'] ?? ''),
-            $validated['provider'],
+            'pesapal',
         );
 
         return response()->json([
