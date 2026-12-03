@@ -54,7 +54,10 @@ class AuthService
         }
 
         $token = $user->createToken('auth_token')->plainTextToken;
-        $user->load('healthcareProfessional.institution');
+        $user->load([
+            'healthcareProfessional.institution',
+            'healthcareProfessional.academicDocuments',
+        ]);
 
         return compact('user', 'token');
     }
@@ -85,7 +88,10 @@ class AuthService
      */
     public function loadProfile(User $user): User
     {
-        return $user->load('healthcareProfessional.institution');
+        return $user->load([
+            'healthcareProfessional.institution',
+            'healthcareProfessional.academicDocuments',
+        ]);
     }
 
     /**
