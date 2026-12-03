@@ -24,8 +24,8 @@ class ConsultationWebrtcSignalController extends Controller
 
     /**
      * Get WebRTC signals from the other peer (for polling).
-     * The latest ready, offer, answer, and leave are always included.
-     * after_id only limits ICE candidates, so a missed offer is not skipped.
+     * The latest ready, offer, answer, and leave are always included,
+     * along with every ICE candidate still stored for that peer.
      */
     public function index(Request $request, Consultation $consultation): JsonResponse
     {
@@ -36,8 +36,6 @@ class ConsultationWebrtcSignalController extends Controller
             ->where('consultation_id', $consultation->id)
             ->where('sender', $otherSender);
 
-        $afterId = (int) $request->query('after_id', 0);
-
         $latest = (clone $base)
             ->whereIn('type', ['ready', 'offer', 'answer', 'leave'])
             ->orderByDesc('id')
@@ -46,7 +44,6 @@ class ConsultationWebrtcSignalController extends Controller
 
         $ice = (clone $base)
             ->where('type', 'ice-candidate')
-            ->when($afterId > 0, fn ($query) => $query->where('id', '>', $afterId))
             ->orderBy('id')
             ->get();
 
