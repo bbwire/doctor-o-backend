@@ -82,7 +82,15 @@ class ConsultationWebrtcSignalController extends Controller
             'payload.sdp' => ['required_if:type,offer,answer', 'string'],
             'payload.forSession' => ['required_if:type,offer,answer', 'string', 'max:80'],
             'payload.candidate' => ['nullable', 'string'],
+            'payload.sdpMid' => ['nullable', 'string', 'max:32'],
+            'payload.sdpMLineIndex' => ['nullable', 'integer', 'min:0'],
+            'payload.usernameFragment' => ['nullable', 'string', 'max:255'],
         ]);
+
+        $fullPayload = $request->input('payload');
+        if (is_array($fullPayload)) {
+            $validated['payload'] = $fullPayload;
+        }
 
         $candidateLine = trim((string) ($validated['payload']['candidate'] ?? ''));
         if ($validated['type'] === 'ice-candidate' && $candidateLine === '') {

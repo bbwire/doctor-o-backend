@@ -167,6 +167,37 @@ class ConsultationWebrtcSignalTest extends TestCase
         $this->assertSame('v=0-new', ConsultationWebrtcSignal::query()->first()->payload['sdp']);
     }
 
+    public function test_ice_candidate_keeps_the_media_line(): void
+    {
+        $consultation = Consultation::factory()->create([
+            'consultation_type' => 'video',
+            'status' => 'scheduled',
+        ]);
+
+        Sanctum::actingAs($consultation->patient);
+        $this->postJson("/api/v1/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ice-candidate',
+            'payload' => [
+                'candidate' => 'candidate:1 1 udp 2122260223 10.0.0.8 58485 typ host',
+                'sdpMid' => '0',
+                'sdpMLineIndex' => 1,
+                'usernameFragment' => 'LYUQ',
+                'sessionId' => 'patient-session',
+            ],
+        ])->assertCreated();
+
+        $stored = ConsultationWebrtcSignal::query()->first();
+        $this->assertSame('0', $stored->payload['sdpMid']);
+        $this->assertSame(1, $stored->payload['sdpMLineIndex']);
+        $this->assertSame('LYUQ', $stored->payload['usernameFragment']);
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->getJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals")
+            ->assertOk()
+            ->assertJsonPath('data.0.payload.sdpMid', '0')
+            ->assertJsonPath('data.0.payload.sdpMLineIndex', 1);
+    }
+
     public function test_empty_ice_candidate_is_ignored(): void
     {
         $consultation = Consultation::factory()->create([
