@@ -1,0 +1,163 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Consultation;
+use App\Models\ConsultationWebrtcSignal;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class ConsultationWebrtcSignalTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_doctor_and_patient_exchange_each_others_signals_only(): void
+    {
+        $consultation = Consultation::factory()->create([
+            'consultation_type' => 'video',
+            'status' => 'scheduled',
+        ]);
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'doctor-session'],
+        ])->assertCreated()
+            ->assertJsonPath('data.type', 'ready');
+
+        Sanctum::actingAs($consultation->patient);
+        $this->postJson("/api/v1/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'patient-session'],
+        ])->assertCreated();
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->getJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.type', 'ready')
+            ->assertJsonPath('data.0.payload.sessionId', 'patient-session');
+
+        Sanctum::actingAs($consultation->patient);
+        $this->getJson("/api/v1/consultations/{$consultation->id}/webrtc-signals")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.payload.sessionId', 'doctor-session');
+    }
+
+    public function test_ready_replaces_that_peers_previous_signals_and_keeps_the_other_peer(): void
+    {
+        $consultation = Consultation::factory()->create([
+            'consultation_type' => 'video',
+            'status' => 'scheduled',
+        ]);
+
+        Sanctum::actingAs($consultation->patient);
+        $this->postJson("/api/v1/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'patient-session'],
+        ])->assertCreated();
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'offer',
+            'payload' => [
+                'type' => 'offer',
+                'sdp' => 'v=0-old',
+                'sessionId' => 'doctor-session',
+                'forSession' => 'patient-session',
+            ],
+        ])->assertCreated();
+
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'doctor-session-2'],
+        ])->assertCreated();
+
+        $this->assertDatabaseMissing('consultation_webrtc_signals', [
+            'consultation_id' => $consultation->id,
+            'type' => 'offer',
+        ]);
+        $this->assertDatabaseHas('consultation_webrtc_signals', [
+            'consultation_id' => $consultation->id,
+            'sender' => 'patient',
+            'type' => 'ready',
+        ]);
+        $this->assertSame(1, ConsultationWebrtcSignal::query()->where('sender', 'doctor')->count());
+    }
+
+    public function test_a_new_offer_drops_previous_candidates_from_that_peer(): void
+    {
+        $consultation = Consultation::factory()->create([
+            'consultation_type' => 'audio',
+            'status' => 'scheduled',
+        ]);
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'offer',
+            'payload' => [
+                'type' => 'offer',
+                'sdp' => 'v=0-old',
+                'sessionId' => 'doctor-session',
+                'forSession' => 'patient-session',
+            ],
+        ])->assertCreated();
+
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ice-candidate',
+            'payload' => [
+                'candidate' => 'candidate:1 1 UDP 1 127.0.0.1 9 typ host',
+                'sessionId' => 'doctor-session',
+            ],
+        ])->assertCreated();
+
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'offer',
+            'payload' => [
+                'type' => 'offer',
+                'sdp' => 'v=0-new',
+                'sessionId' => 'doctor-session',
+                'forSession' => 'patient-session',
+            ],
+        ])->assertCreated();
+
+        $this->assertDatabaseMissing('consultation_webrtc_signals', ['type' => 'ice-candidate']);
+        $this->assertSame(1, ConsultationWebrtcSignal::query()->where('type', 'offer')->count());
+        $this->assertSame('v=0-new', ConsultationWebrtcSignal::query()->first()->payload['sdp']);
+    }
+
+    public function test_outsider_cannot_signal(): void
+    {
+        $consultation = Consultation::factory()->create();
+        $outsider = User::factory()->patient()->create();
+
+        Sanctum::actingAs($outsider);
+        $this->postJson("/api/v1/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'nope'],
+        ])->assertForbidden();
+    }
+
+    public function test_ice_servers_include_configured_turn_server(): void
+    {
+        config([
+            'webrtc.stun_urls' => ['stun:stun.example.com:19302'],
+            'webrtc.turn_url' => 'turn:turn.example.com:3478',
+            'webrtc.turn_username' => 'doctor',
+            'webrtc.turn_credential' => 'secret',
+        ]);
+
+        $patient = User::factory()->patient()->create();
+        Sanctum::actingAs($patient);
+
+        $this->getJson('/api/v1/webrtc/ice-servers')
+            ->assertOk()
+            ->assertJsonPath('data.0.urls', 'stun:stun.example.com:19302')
+            ->assertJsonPath('data.1.urls', 'turn:turn.example.com:3478')
+            ->assertJsonPath('data.1.username', 'doctor')
+            ->assertJsonPath('data.1.credential', 'secret');
+    }
+}

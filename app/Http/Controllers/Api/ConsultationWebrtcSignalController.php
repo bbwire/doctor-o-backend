@@ -8,20 +8,27 @@ use App\Models\ConsultationWebrtcSignal;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ConsultationWebrtcSignalController extends Controller
 {
+    /**
+     * ICE servers for peer-to-peer consultation calls.
+     */
+    public function iceServers(): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->configuredIceServers(),
+        ]);
+    }
+
     /**
      * Get WebRTC signals from the other peer (for polling).
      * Supports ?after_id=123 (preferred) or ?since=ISO8601 for cursor.
      */
     public function index(Request $request, Consultation $consultation): JsonResponse
     {
-        $this->authorizeParticipant($request, $consultation);
-
-        // Use route path to determine role so it works when same user tests as both doctor and patient
-        $isDoctorRoute = str_contains($request->path(), 'doctor/consultations');
-        $sender = $isDoctorRoute ? 'doctor' : 'patient';
+        $sender = $this->senderFromRoute($request, $consultation);
         $otherSender = $sender === 'doctor' ? 'patient' : 'doctor';
 
         $query = ConsultationWebrtcSignal::query()
@@ -55,27 +62,31 @@ class ConsultationWebrtcSignalController extends Controller
     }
 
     /**
-     * Store a WebRTC signal (offer, answer, or ice-candidate).
+     * Store a WebRTC signal (ready, offer, answer, ice-candidate, or leave).
      */
     public function store(Request $request, Consultation $consultation): JsonResponse
     {
-        $this->authorizeParticipant($request, $consultation);
-
-        // Use route path so same user can test as both doctor and patient (different tabs)
-        $isDoctorRoute = str_contains($request->path(), 'doctor/consultations');
-        $sender = $isDoctorRoute ? 'doctor' : 'patient';
+        $sender = $this->senderFromRoute($request, $consultation);
 
         $validated = $request->validate([
-            'type' => ['required', 'string', 'in:offer,answer,ice-candidate'],
-            'payload' => ['required'],
+            'type' => ['required', 'string', 'in:ready,offer,answer,ice-candidate,leave'],
+            'payload' => ['required', 'array'],
+            'payload.sessionId' => ['required', 'string', 'max:80'],
+            'payload.sdp' => ['required_if:type,offer,answer', 'string'],
+            'payload.forSession' => ['required_if:type,offer,answer', 'string', 'max:80'],
+            'payload.candidate' => ['required_if:type,ice-candidate', 'string'],
         ]);
 
-        $signal = ConsultationWebrtcSignal::create([
-            'consultation_id' => $consultation->id,
-            'sender' => $sender,
-            'type' => $validated['type'],
-            'payload' => $validated['payload'],
-        ]);
+        $signal = DB::transaction(function () use ($consultation, $sender, $validated) {
+            $this->pruneBeforeStore($consultation, $sender, $validated['type']);
+
+            return ConsultationWebrtcSignal::create([
+                'consultation_id' => $consultation->id,
+                'sender' => $sender,
+                'type' => $validated['type'],
+                'payload' => $validated['payload'],
+            ]);
+        });
 
         $createdAtIso = $signal->created_at
             ? Carbon::parse($signal->created_at)->toISOString()
@@ -90,14 +101,78 @@ class ConsultationWebrtcSignalController extends Controller
         ], 201);
     }
 
-    private function authorizeParticipant(Request $request, Consultation $consultation): void
+    /**
+     * A new ready/leave replaces that peer's previous session.
+     * A new offer/answer drops that peer's previous description and candidates.
+     */
+    private function pruneBeforeStore(Consultation $consultation, string $sender, string $type): void
+    {
+        if ($type === 'ice-candidate') {
+            return;
+        }
+
+        $query = ConsultationWebrtcSignal::query()
+            ->where('consultation_id', $consultation->id)
+            ->where('sender', $sender);
+
+        if (in_array($type, ['offer', 'answer'], true)) {
+            $query->whereIn('type', ['offer', 'answer', 'ice-candidate']);
+        }
+
+        $query->delete();
+    }
+
+    private function senderFromRoute(Request $request, Consultation $consultation): string
     {
         $user = $request->user();
-        $isDoctor = $user->id === (int) $consultation->doctor_id;
-        $isPatient = $user->id === (int) $consultation->patient_id;
+        $isDoctorRoute = str_contains($request->path(), 'doctor/consultations');
 
-        if (! $isDoctor && ! $isPatient) {
-            abort(403, 'You are not a participant in this consultation.');
+        if ($isDoctorRoute) {
+            if ($user->id !== (int) $consultation->doctor_id) {
+                abort(403, 'You are not the doctor for this consultation.');
+            }
+
+            return 'doctor';
         }
+
+        if ($user->id !== (int) $consultation->patient_id) {
+            abort(403, 'You are not the patient for this consultation.');
+        }
+
+        return 'patient';
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    private function configuredIceServers(): array
+    {
+        $servers = [];
+
+        foreach (config('webrtc.stun_urls', []) as $url) {
+            if (is_string($url) && $url !== '') {
+                $servers[] = ['urls' => $url];
+            }
+        }
+
+        if ($servers === []) {
+            $servers[] = ['urls' => 'stun:stun.l.google.com:19302'];
+        }
+
+        $turnUrl = config('webrtc.turn_url');
+        if (is_string($turnUrl) && $turnUrl !== '') {
+            $turn = ['urls' => $turnUrl];
+            $username = config('webrtc.turn_username');
+            $credential = config('webrtc.turn_credential');
+            if (is_string($username) && $username !== '') {
+                $turn['username'] = $username;
+            }
+            if (is_string($credential) && $credential !== '') {
+                $turn['credential'] = $credential;
+            }
+            $servers[] = $turn;
+        }
+
+        return $servers;
     }
 }

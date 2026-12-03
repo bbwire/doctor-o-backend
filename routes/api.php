@@ -80,6 +80,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/jitsi/config', [JitsiController::class, 'getConfig']);
         Route::post('/jitsi/generate-token', [JitsiController::class, 'generateToken']);
 
+        Route::get('/webrtc/ice-servers', [ConsultationWebrtcSignalController::class, 'iceServers']);
+
         Route::middleware('patient')->group(function () {
             Route::get('/dashboard/summary', [PatientDashboardController::class, 'summary']);
             Route::get('/doctors', [PatientDoctorController::class, 'index']);
