@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Consultation;
 use App\Models\ConsultationWebrtcSignal;
+use App\Models\Notification;
+use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -118,6 +120,10 @@ class ConsultationWebrtcSignalController extends Controller
             ? Carbon::parse($signal->created_at)->toISOString()
             : now()->toISOString();
 
+        if ($sender === 'doctor' && $validated['type'] === 'ready') {
+            $this->notifyPatientCallStarted($consultation);
+        }
+
         return response()->json([
             'data' => [
                 'id' => $signal->id,
@@ -146,6 +152,42 @@ class ConsultationWebrtcSignalController extends Controller
         }
 
         $query->delete();
+    }
+
+    private function notifyPatientCallStarted(Consultation $consultation): void
+    {
+        $kind = $consultation->consultation_type;
+        if (! in_array($kind, ['audio', 'video'], true) || ! $consultation->patient_id) {
+            return;
+        }
+
+        $alreadySent = Notification::query()
+            ->where('user_id', $consultation->patient_id)
+            ->where('type', 'consultation_started')
+            ->where('created_at', '>=', now()->subMinutes(3))
+            ->where('data->consultation_id', $consultation->id)
+            ->exists();
+
+        if ($alreadySent) {
+            return;
+        }
+
+        $consultation->loadMissing('doctor:id,name');
+        $doctorName = trim((string) ($consultation->doctor?->name ?? ''));
+        $who = $doctorName !== '' ? $doctorName : 'Your doctor';
+        $label = $kind === 'video' ? 'Video' : 'Audio';
+
+        app(NotificationService::class)->createForUser(
+            (int) $consultation->patient_id,
+            'consultation_started',
+            "{$label} consultation started",
+            "{$who} is ready. Open the consultation to join.",
+            [
+                'consultation_id' => $consultation->id,
+                'consultation_type' => $kind,
+                'doctor_name' => $who,
+            ]
+        );
     }
 
     private function senderFromRoute(Request $request, Consultation $consultation): string

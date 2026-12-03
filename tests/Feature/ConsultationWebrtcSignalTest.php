@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Consultation;
 use App\Models\ConsultationWebrtcSignal;
+use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -252,5 +253,50 @@ class ConsultationWebrtcSignalTest extends TestCase
             ->assertJsonPath('data.1.urls', 'turn:turn.example.com:3478')
             ->assertJsonPath('data.1.username', 'doctor')
             ->assertJsonPath('data.1.credential', 'secret');
+    }
+
+    public function test_patient_is_notified_when_the_doctor_starts_a_call(): void
+    {
+        $consultation = Consultation::factory()->create([
+            'consultation_type' => 'video',
+            'status' => 'scheduled',
+        ]);
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'doctor-session'],
+        ])->assertCreated();
+
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'doctor-session-again'],
+        ])->assertCreated();
+
+        $this->assertSame(1, Notification::query()
+            ->where('user_id', $consultation->patient_id)
+            ->where('type', 'consultation_started')
+            ->count());
+
+        $notice = Notification::query()->where('type', 'consultation_started')->first();
+        $this->assertSame('Video consultation started', $notice->title);
+        $this->assertSame($consultation->id, $notice->data['consultation_id']);
+        $this->assertSame('video', $notice->data['consultation_type']);
+        $this->assertStringContainsString($consultation->doctor->name, $notice->body);
+
+        $text = Consultation::factory()->create([
+            'consultation_type' => 'text',
+            'status' => 'scheduled',
+        ]);
+        Sanctum::actingAs($text->doctor);
+        $this->postJson("/api/v1/doctor/consultations/{$text->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'text-session'],
+        ])->assertCreated();
+
+        $this->assertDatabaseMissing('notifications', [
+            'user_id' => $text->patient_id,
+            'type' => 'consultation_started',
+        ]);
     }
 }
