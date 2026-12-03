@@ -47,6 +47,44 @@ class ConsultationWebrtcSignalTest extends TestCase
             ->assertJsonPath('data.0.payload.sessionId', 'doctor-session');
     }
 
+    public function test_poll_still_returns_latest_offer_when_cursor_is_past_it(): void
+    {
+        $consultation = Consultation::factory()->create([
+            'consultation_type' => 'video',
+            'status' => 'scheduled',
+        ]);
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ready',
+            'payload' => ['sessionId' => 'doctor-session'],
+        ])->assertCreated();
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'offer',
+            'payload' => [
+                'type' => 'offer',
+                'sdp' => 'v=0',
+                'sessionId' => 'doctor-session',
+                'forSession' => 'patient-session',
+            ],
+        ])->assertCreated();
+
+        $latestId = ConsultationWebrtcSignal::query()->max('id');
+
+        Sanctum::actingAs($consultation->patient);
+        $this->getJson("/api/v1/consultations/{$consultation->id}/webrtc-signals?after_id={$latestId}")
+            ->assertOk()
+            ->assertJsonFragment(['type' => 'ready'])
+            ->assertJsonFragment([
+                'type' => 'offer',
+                'payload' => [
+                    'sdp' => 'v=0',
+                    'sessionId' => 'doctor-session',
+                    'forSession' => 'patient-session',
+                ],
+            ]);
+    }
+
     public function test_ready_replaces_that_peers_previous_signals_and_keeps_the_other_peer(): void
     {
         $consultation = Consultation::factory()->create([
@@ -127,6 +165,30 @@ class ConsultationWebrtcSignalTest extends TestCase
         $this->assertDatabaseMissing('consultation_webrtc_signals', ['type' => 'ice-candidate']);
         $this->assertSame(1, ConsultationWebrtcSignal::query()->where('type', 'offer')->count());
         $this->assertSame('v=0-new', ConsultationWebrtcSignal::query()->first()->payload['sdp']);
+    }
+
+    public function test_empty_ice_candidate_is_ignored(): void
+    {
+        $consultation = Consultation::factory()->create([
+            'consultation_type' => 'video',
+            'status' => 'scheduled',
+        ]);
+
+        Sanctum::actingAs($consultation->doctor);
+        $this->postJson("/api/v1/doctor/consultations/{$consultation->id}/webrtc-signals", [
+            'type' => 'ice-candidate',
+            'payload' => [
+                'candidate' => '',
+                'sdpMid' => null,
+                'sdpMLineIndex' => null,
+                'sessionId' => 'doctor-session',
+            ],
+        ])->assertCreated();
+
+        $this->assertDatabaseMissing('consultation_webrtc_signals', [
+            'consultation_id' => $consultation->id,
+            'type' => 'ice-candidate',
+        ]);
     }
 
     public function test_outsider_cannot_signal(): void

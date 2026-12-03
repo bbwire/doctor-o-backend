@@ -24,32 +24,33 @@ class ConsultationWebrtcSignalController extends Controller
 
     /**
      * Get WebRTC signals from the other peer (for polling).
-     * Supports ?after_id=123 (preferred) or ?since=ISO8601 for cursor.
+     * The latest ready, offer, answer, and leave are always included.
+     * after_id only limits ICE candidates, so a missed offer is not skipped.
      */
     public function index(Request $request, Consultation $consultation): JsonResponse
     {
         $sender = $this->senderFromRoute($request, $consultation);
         $otherSender = $sender === 'doctor' ? 'patient' : 'doctor';
 
-        $query = ConsultationWebrtcSignal::query()
+        $base = ConsultationWebrtcSignal::query()
             ->where('consultation_id', $consultation->id)
             ->where('sender', $otherSender);
 
-        $afterId = $request->query('after_id');
-        if ($afterId !== null && $afterId !== '') {
-            $query->where('id', '>', (int) $afterId);
-        } else {
-            $since = $request->query('since');
-            if ($since) {
-                try {
-                    $query->where('created_at', '>', Carbon::parse($since));
-                } catch (\Throwable) {
-                    // ignore invalid since
-                }
-            }
-        }
+        $afterId = (int) $request->query('after_id', 0);
 
-        $signals = $query->orderBy('id')->get();
+        $latest = (clone $base)
+            ->whereIn('type', ['ready', 'offer', 'answer', 'leave'])
+            ->orderByDesc('id')
+            ->get()
+            ->unique('type');
+
+        $ice = (clone $base)
+            ->where('type', 'ice-candidate')
+            ->when($afterId > 0, fn ($query) => $query->where('id', '>', $afterId))
+            ->orderBy('id')
+            ->get();
+
+        $signals = $latest->merge($ice)->unique('id')->sortBy('id')->values();
 
         return response()->json([
             'data' => $signals->map(fn (ConsultationWebrtcSignal $s) => [
@@ -68,14 +69,34 @@ class ConsultationWebrtcSignalController extends Controller
     {
         $sender = $this->senderFromRoute($request, $consultation);
 
+        $payload = $request->input('payload');
+        if (is_array($payload) && is_array($payload['candidate'] ?? null)) {
+            $nested = $payload['candidate'];
+            $payload['sdpMid'] = $payload['sdpMid'] ?? ($nested['sdpMid'] ?? null);
+            $payload['sdpMLineIndex'] = $payload['sdpMLineIndex'] ?? ($nested['sdpMLineIndex'] ?? null);
+            $payload['candidate'] = is_string($nested['candidate'] ?? null) ? $nested['candidate'] : '';
+            $request->merge(['payload' => $payload]);
+        }
+
         $validated = $request->validate([
             'type' => ['required', 'string', 'in:ready,offer,answer,ice-candidate,leave'],
             'payload' => ['required', 'array'],
             'payload.sessionId' => ['required', 'string', 'max:80'],
             'payload.sdp' => ['required_if:type,offer,answer', 'string'],
             'payload.forSession' => ['required_if:type,offer,answer', 'string', 'max:80'],
-            'payload.candidate' => ['required_if:type,ice-candidate', 'string'],
+            'payload.candidate' => ['nullable', 'string'],
         ]);
+
+        $candidateLine = trim((string) ($validated['payload']['candidate'] ?? ''));
+        if ($validated['type'] === 'ice-candidate' && $candidateLine === '') {
+            return response()->json([
+                'data' => [
+                    'id' => null,
+                    'type' => 'ice-candidate',
+                    'created_at' => now()->toISOString(),
+                ],
+            ], 201);
+        }
 
         $signal = DB::transaction(function () use ($consultation, $sender, $validated) {
             $this->pruneBeforeStore($consultation, $sender, $validated['type']);
