@@ -50,6 +50,7 @@ class ConsultationResource extends JsonResource
                 'id' => $this->patient?->id,
                 'name' => $this->patient?->name,
                 'email' => $this->patient?->email,
+                'phone' => $this->patient?->phone,
                 'role' => $this->patient?->role,
                 'patient_number' => $this->patient?->patient_number,
                 'date_of_birth' => $this->patient?->date_of_birth?->format('Y-m-d'),

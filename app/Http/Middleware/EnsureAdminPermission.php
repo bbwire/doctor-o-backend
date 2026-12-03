@@ -2,7 +2,6 @@
 
 namespace App\Http\Middleware;
 
-use App\Support\AdminPermission;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,7 +17,7 @@ class EnsureAdminPermission
     {
         $user = $request->user();
 
-        if (! $user || ! $user->isAdmin()) {
+        if (! $user || ! $user->canAccessAdminPortal()) {
             return new JsonResponse(['message' => 'Forbidden.'], 403);
         }
 

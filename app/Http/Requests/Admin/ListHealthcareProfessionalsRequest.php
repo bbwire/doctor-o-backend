@@ -26,6 +26,7 @@ class ListHealthcareProfessionalsRequest extends FormRequest
             'institution_id' => ['nullable', 'integer', 'exists:institutions,id'],
             'speciality' => ['nullable', 'string', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
+            'is_approved' => ['nullable', 'boolean'],
             'search' => ['nullable', 'string', 'max:255'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],

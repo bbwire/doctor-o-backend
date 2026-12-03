@@ -59,4 +59,14 @@ return [
         'callback_url' => env('AIRTEL_MONEY_CALLBACK_URL'),
     ],
 
+    'pesapal' => [
+        'base_url' => env('PESAPAL_BASE_URL', 'https://cybqa.pesapal.com/pesapalv3/api'),
+        'consumer_key' => env('PESAPAL_CONSUMER_KEY'),
+        'consumer_secret' => env('PESAPAL_CONSUMER_SECRET'),
+        'ipn_id' => env('PESAPAL_IPN_ID'),
+        'ipn_url' => env('PESAPAL_IPN_URL'),
+        'callback_url' => env('PESAPAL_CALLBACK_URL'),
+        'currency' => env('PESAPAL_CURRENCY', 'UGX'),
+    ],
+
 ];

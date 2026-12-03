@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Support\AdminPermission;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -80,11 +81,27 @@ class User extends Authenticatable
     }
 
     /**
+     * Check if user is a receptionist.
+     */
+    public function isReceptionist(): bool
+    {
+        return $this->role === 'receptionist';
+    }
+
+    /**
      * Check if user is an admin (super_admin or admin).
      */
     public function isAdmin(): bool
     {
         return in_array($this->role, ['super_admin', 'admin'], true);
+    }
+
+    /**
+     * Check if user may sign in to the admin portal.
+     */
+    public function canAccessAdminPortal(): bool
+    {
+        return $this->isAdmin() || $this->isReceptionist();
     }
 
     /**
@@ -104,13 +121,27 @@ class User extends Authenticatable
             return true;
         }
 
+        if ($this->isReceptionist()) {
+            return in_array($permission, AdminPermission::receptionist(), true);
+        }
+
         if ($this->role !== 'admin') {
             return false;
         }
 
         $permissions = $this->permissions ?? [];
 
-        return is_array($permissions) && in_array($permission, $permissions, true);
+        if (! is_array($permissions)) {
+            return false;
+        }
+
+        if (in_array($permission, $permissions, true)) {
+            return true;
+        }
+
+        $impliedBy = AdminPermission::impliedBy()[$permission] ?? null;
+
+        return $impliedBy !== null && in_array($impliedBy, $permissions, true);
     }
 
     /**

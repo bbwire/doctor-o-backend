@@ -16,7 +16,7 @@ class EnsureAdmin
     {
         $user = $request->user();
 
-        if (! $user || ! $user->isAdmin()) {
+        if (! $user || ! $user->canAccessAdminPortal()) {
             return new JsonResponse(['message' => 'Forbidden. Admin access required.'], 403);
         }
 

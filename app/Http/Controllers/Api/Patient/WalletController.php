@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Api\Patient;
 
 use App\Http\Controllers\Controller;
-use App\Models\WalletTransaction;
 use App\Models\WalletTopUp;
+use App\Models\WalletTransaction;
 use App\Services\MobileMoneyService;
 use App\Services\WalletService;
 use Illuminate\Http\JsonResponse;
@@ -15,8 +15,7 @@ class WalletController extends Controller
     public function __construct(
         private readonly WalletService $walletService,
         private readonly MobileMoneyService $mobileMoneyService,
-    ) {
-    }
+    ) {}
 
     public function show(Request $request): JsonResponse
     {
@@ -75,14 +74,14 @@ class WalletController extends Controller
 
         $validated = $request->validate([
             'amount' => ['required', 'numeric', 'min:1'],
-            'phone_number' => ['required', 'string'],
+            'phone_number' => ['nullable', 'string', 'max:20'],
             'provider' => ['required', 'string'],
         ]);
 
         $topUp = $this->mobileMoneyService->initiateWalletTopUp(
             $user,
             (float) $validated['amount'],
-            $validated['phone_number'],
+            (string) ($validated['phone_number'] ?? ''),
             $validated['provider'],
         );
 
@@ -91,8 +90,20 @@ class WalletController extends Controller
                 'id' => $topUp->id,
                 'status' => $topUp->status,
                 'provider' => $topUp->provider,
+                'redirect_url' => $topUp->provider_metadata['redirect_url'] ?? null,
             ],
         ], 201);
+    }
+
+    public function showTopUpByTracking(Request $request, string $orderTrackingId): JsonResponse
+    {
+        $topUp = WalletTopUp::query()
+            ->where('user_id', $request->user()->id)
+            ->where('provider', 'pesapal')
+            ->where('provider_reference', $orderTrackingId)
+            ->firstOrFail();
+
+        return $this->showTopUp($request, $topUp);
     }
 
     public function showTopUp(Request $request, WalletTopUp $topUp): JsonResponse
@@ -102,6 +113,7 @@ class WalletController extends Controller
             abort(404);
         }
 
+        $topUp = $this->mobileMoneyService->refreshTopUp($topUp);
         $user->refresh();
 
         return response()->json([
@@ -117,4 +129,3 @@ class WalletController extends Controller
         ]);
     }
 }
-

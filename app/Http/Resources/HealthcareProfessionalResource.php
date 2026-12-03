@@ -36,6 +36,7 @@ class HealthcareProfessionalResource extends JsonResource
                 'id' => $this->user?->id,
                 'name' => $this->user?->name,
                 'email' => $this->user?->email,
+                'phone' => $this->user?->phone,
                 'role' => $this->user?->role,
             ]),
             'institution' => new InstitutionResource($this->whenLoaded('institution')),

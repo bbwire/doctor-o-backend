@@ -12,8 +12,7 @@ class PaymentWebhookController extends Controller
 {
     public function __construct(
         private readonly MobileMoneyService $mobileMoneyService
-    ) {
-    }
+    ) {}
 
     public function handleMtnMomo(Request $request): JsonResponse
     {
@@ -38,5 +37,25 @@ class PaymentWebhookController extends Controller
 
         return response()->json(['status' => 'ok']);
     }
-}
 
+    public function handlePesapal(Request $request): JsonResponse
+    {
+        $orderTrackingId = (string) ($request->input('OrderTrackingId') ?? '');
+        $merchantReference = (string) ($request->input('OrderMerchantReference') ?? '');
+        $notificationType = (string) ($request->input('OrderNotificationType') ?: 'IPNCHANGE');
+
+        Log::channel('stack')->info('Pesapal IPN received', [
+            'order_tracking_id' => $orderTrackingId,
+            'merchant_reference' => $merchantReference,
+        ]);
+
+        $this->mobileMoneyService->handlePesapalIpn($orderTrackingId, $merchantReference);
+
+        return response()->json([
+            'orderNotificationType' => $notificationType,
+            'orderTrackingId' => $orderTrackingId,
+            'orderMerchantReference' => $merchantReference,
+            'status' => 200,
+        ]);
+    }
+}

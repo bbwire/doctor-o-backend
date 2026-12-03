@@ -6,10 +6,10 @@ use App\Http\Controllers\Api\Admin\HealthcareProfessionalController as AdminHeal
 use App\Http\Controllers\Api\Admin\InstitutionController as AdminInstitutionController;
 use App\Http\Controllers\Api\Admin\InstitutionDocumentController;
 use App\Http\Controllers\Api\Admin\PrescriptionController as AdminPrescriptionController;
+use App\Http\Controllers\Api\Admin\ReceptionDeskController;
 use App\Http\Controllers\Api\Admin\SettingsController as AdminSettingsController;
 use App\Http\Controllers\Api\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\Api\CacheController;
 use App\Http\Controllers\Api\ConsultationMessageController;
 use App\Http\Controllers\Api\ConsultationRecordingController;
 use App\Http\Controllers\Api\ConsultationWebrtcSignalController;
@@ -27,9 +27,6 @@ use App\Http\Controllers\Api\Patient\DoctorController as PatientDoctorController
 use App\Http\Controllers\Api\Patient\PrescriptionController as PatientPrescriptionController;
 use App\Http\Controllers\Api\Patient\WalletController as PatientWalletController;
 use App\Http\Controllers\Api\PaymentWebhookController;
-use Database\Seeders\DatabaseSeeder;
-use Illuminate\Database\Seeder;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 
@@ -112,6 +109,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/wallet', [PatientWalletController::class, 'show']);
             Route::post('/wallet/top-up', [PatientWalletController::class, 'topUp']);
             Route::post('/wallet/top-up/initiate', [PatientWalletController::class, 'initiateTopUp']);
+            Route::get('/wallet/top-up/by-tracking/{orderTrackingId}', [PatientWalletController::class, 'showTopUpByTracking']);
             Route::get('/wallet/top-up/{topUp}', [PatientWalletController::class, 'showTopUp']);
             Route::post('/consultations/{consultation}/recording', [ConsultationRecordingController::class, 'store']);
         });
@@ -147,6 +145,17 @@ Route::prefix('v1')->group(function () {
         // Admin routes (super_admin has all permissions; admin has permission-based access)
         Route::prefix('admin')->middleware('admin')->group(function () {
             Route::get('permissions', [\App\Http\Controllers\Api\Admin\PermissionsController::class, 'index']);
+            Route::middleware('admin_permission:view_waiting_room')->get('waiting-room', [ReceptionDeskController::class, 'waitingRoom']);
+            Route::middleware('admin_permission:view_patients')->group(function () {
+                Route::get('patients', [ReceptionDeskController::class, 'patients']);
+                Route::get('patients/{user}', [ReceptionDeskController::class, 'patient']);
+            });
+            Route::middleware('admin_permission:book_patients')->post('bookings', [ReceptionDeskController::class, 'book']);
+            Route::middleware('admin_permission:link_patients')->post('consultations/{consultation}/assign-doctor', [ReceptionDeskController::class, 'assignDoctor']);
+            Route::middleware('admin_permission:view_doctors')->group(function () {
+                Route::get('doctors', [ReceptionDeskController::class, 'doctors']);
+                Route::get('doctors/{healthcareProfessional}', [ReceptionDeskController::class, 'doctor']);
+            });
             Route::middleware('admin_permission:manage_users')->group(function () {
                 Route::post('users/{user}/top-up', [AdminUserController::class, 'topUp']);
                 Route::apiResource('users', AdminUserController::class)->only(['index', 'store', 'show', 'update', 'destroy']);
@@ -189,4 +198,5 @@ Route::prefix('v1')->group(function () {
     // Payment webhooks (public, secured via provider auth/signature and/or IP allowlist)
     Route::post('/payments/mtn-momo/webhook', [PaymentWebhookController::class, 'handleMtnMomo']);
     Route::post('/payments/airtel-money/webhook', [PaymentWebhookController::class, 'handleAirtel']);
+    Route::match(['get', 'post'], '/payments/pesapal/ipn', [PaymentWebhookController::class, 'handlePesapal']);
 });

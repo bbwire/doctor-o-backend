@@ -34,6 +34,10 @@ class HealthcareProfessionalService
             $query->where('is_active', (bool) $filters['is_active']);
         }
 
+        if (array_key_exists('is_approved', $filters)) {
+            $query->where('is_approved', (bool) $filters['is_approved']);
+        }
+
         if (! empty($filters['search'])) {
             $search = $filters['search'];
             $query->where(function (Builder $builder) use ($search): void {

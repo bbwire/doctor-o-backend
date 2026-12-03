@@ -20,6 +20,16 @@ class AdminPermission
 
     public const VIEW_NOTIFICATIONS = 'view_notifications';
 
+    public const VIEW_PATIENTS = 'view_patients';
+
+    public const BOOK_PATIENTS = 'book_patients';
+
+    public const VIEW_WAITING_ROOM = 'view_waiting_room';
+
+    public const LINK_PATIENTS = 'link_patients';
+
+    public const VIEW_DOCTORS = 'view_doctors';
+
     /**
      * All permission keys (for validation and UI).
      *
@@ -73,6 +83,38 @@ class AdminPermission
             'admin/settings' => self::MANAGE_SETTINGS,
             'admin/finance' => self::MANAGE_FINANCE,
             'admin/notifications' => self::VIEW_NOTIFICATIONS,
+        ];
+    }
+
+    /**
+     * Permissions granted to every receptionist. These are not assigned per user.
+     *
+     * @return list<string>
+     */
+    public static function receptionist(): array
+    {
+        return [
+            self::VIEW_PATIENTS,
+            self::BOOK_PATIENTS,
+            self::VIEW_WAITING_ROOM,
+            self::LINK_PATIENTS,
+            self::VIEW_DOCTORS,
+        ];
+    }
+
+    /**
+     * Broader admin permissions that also allow the matching receptionist action.
+     *
+     * @return array<string, string>
+     */
+    public static function impliedBy(): array
+    {
+        return [
+            self::VIEW_PATIENTS => self::MANAGE_USERS,
+            self::BOOK_PATIENTS => self::MANAGE_CONSULTATIONS,
+            self::VIEW_WAITING_ROOM => self::MANAGE_CONSULTATIONS,
+            self::LINK_PATIENTS => self::MANAGE_CONSULTATIONS,
+            self::VIEW_DOCTORS => self::MANAGE_HEALTHCARE_PROFESSIONALS,
         ];
     }
 }
