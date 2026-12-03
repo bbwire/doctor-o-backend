@@ -195,6 +195,9 @@ Route::prefix('v1')->group(function () {
                 Route::get('finance/platform-revenue', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'platformRevenue']);
                 Route::get('finance/doctor-earnings', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'doctorEarnings']);
                 Route::get('finance/institution-revenue', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'institutionRevenue']);
+                Route::get('finance/payout-requests', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'payoutRequests']);
+                Route::post('finance/payout-requests/{payoutRequest}/approve', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'approvePayout']);
+                Route::post('finance/payout-requests/{payoutRequest}/reject', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'rejectPayout']);
                 Route::post('finance/process-payouts', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'processPayouts']);
             });
         });

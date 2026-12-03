@@ -31,7 +31,7 @@ class StoreUserRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8'],
-            'role' => ['required', 'in:patient,doctor,admin,super_admin,receptionist'],
+            'role' => ['required', 'in:patient,doctor,admin,super_admin,receptionist,accountant'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'in:'.implode(',', \App\Support\AdminPermission::all())],
             'phone' => ['nullable', 'string', 'max:20'],

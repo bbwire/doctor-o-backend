@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\Doctor;
 use App\Http\Controllers\Controller;
 use App\Models\ConsultationSettlement;
 use App\Models\PayoutRequest;
+use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -105,6 +107,19 @@ class WalletController extends Controller
             $payout->id,
             ['amount' => $amount]
         );
+        $notifications = app(NotificationService::class);
+        User::query()
+            ->whereIn('role', ['accountant', 'super_admin'])
+            ->pluck('id')
+            ->each(function (int $userId) use ($notifications, $user, $amount, $payout): void {
+                $notifications->createForUser(
+                    $userId,
+                    'payout_requested',
+                    'Payment request',
+                    $user->name.' requested a payout of '.number_format($amount, 0).' UGX.',
+                    ['payout_request_id' => $payout->id, 'doctor_id' => $user->id]
+                );
+            });
         return response()->json([
             'data' => [
                 'id' => $payout->id,

@@ -103,6 +103,18 @@ class AdminPermission
     }
 
     /**
+     * Permissions granted to every accountant. These are not assigned per user.
+     *
+     * @return list<string>
+     */
+    public static function accountant(): array
+    {
+        return [
+            self::MANAGE_FINANCE,
+        ];
+    }
+
+    /**
      * Broader admin permissions that also allow the matching receptionist action.
      *
      * @return array<string, string>

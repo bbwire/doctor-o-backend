@@ -89,6 +89,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Check if user is an accountant.
+     */
+    public function isAccountant(): bool
+    {
+        return $this->role === 'accountant';
+    }
+
+    /**
      * Check if user is an admin (super_admin or admin).
      */
     public function isAdmin(): bool
@@ -101,7 +109,7 @@ class User extends Authenticatable
      */
     public function canAccessAdminPortal(): bool
     {
-        return $this->isAdmin() || $this->isReceptionist();
+        return $this->isAdmin() || $this->isReceptionist() || $this->isAccountant();
     }
 
     /**
@@ -123,6 +131,10 @@ class User extends Authenticatable
 
         if ($this->isReceptionist()) {
             return in_array($permission, AdminPermission::receptionist(), true);
+        }
+
+        if ($this->isAccountant()) {
+            return in_array($permission, AdminPermission::accountant(), true);
         }
 
         if ($this->role !== 'admin') {

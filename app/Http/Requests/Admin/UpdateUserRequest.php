@@ -39,7 +39,7 @@ class UpdateUserRequest extends FormRequest
         return [
             'name' => ['sometimes', 'string', 'max:255'],
             'email' => ['sometimes', 'email', Rule::unique('users', 'email')->ignore($userId)],
-            'role' => ['sometimes', 'in:patient,doctor,admin,super_admin,receptionist'],
+            'role' => ['sometimes', 'in:patient,doctor,admin,super_admin,receptionist,accountant'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'in:'.implode(',', \App\Support\AdminPermission::all())],
             'password' => ['nullable', 'string', 'min:8'],

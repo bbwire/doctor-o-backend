@@ -28,7 +28,7 @@ class AdminUserService
         if (in_array($validated['role'] ?? '', ['admin', 'super_admin'], true)) {
             $attrs['permissions'] = $validated['role'] === 'super_admin' ? null : ($validated['permissions'] ?? []);
         }
-        if (($validated['role'] ?? '') === 'receptionist') {
+        if (in_array($validated['role'] ?? '', ['receptionist', 'accountant'], true)) {
             $attrs['permissions'] = null;
         }
         $user = User::create($attrs);
@@ -82,7 +82,7 @@ class AdminUserService
             $attrs['chronic_conditions'] = $user->role === 'patient' ? ($validated['chronic_conditions'] ?? []) : $user->chronic_conditions;
         }
         $nextRole = $attrs['role'] ?? $user->role;
-        if ($nextRole === 'receptionist') {
+        if (in_array($nextRole, ['receptionist', 'accountant'], true)) {
             $attrs['permissions'] = null;
         }
         $user->update($attrs);

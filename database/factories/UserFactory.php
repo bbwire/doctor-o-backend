@@ -65,6 +65,16 @@ class UserFactory extends Factory
     }
 
     /**
+     * Indicate that the user is an accountant.
+     */
+    public function accountant(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => 'accountant',
+        ]);
+    }
+
+    /**
      * Indicate that the user is a doctor.
      */
     public function doctor(): static

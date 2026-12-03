@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\PayoutRequest;
 use App\Services\AdminFinanceService;
 use App\Services\SettingsService;
 use Illuminate\Http\JsonResponse;
@@ -252,6 +253,77 @@ class FinanceController extends Controller
             ],
             'trends' => $trends['institution_revenue'] ?? ['dates' => [], 'values' => []],
         ]);
+    }
+
+    /**
+     * Doctor payment requests waiting for an accountant to approve or decline.
+     */
+    public function payoutRequests(Request $request): JsonResponse
+    {
+        $status = $request->query('status');
+        $allowed = ['pending', 'approved', 'rejected', 'paid'];
+        if (! is_string($status) || ! in_array($status, $allowed, true)) {
+            $status = null;
+        }
+
+        $perPage = max(1, min(50, (int) $request->query('per_page', 20)));
+        $page = $this->financeService->paginatePayouts($status, $perPage);
+
+        return response()->json([
+            'data' => $page->getCollection()->map(fn (PayoutRequest $payout) => $this->payoutPayload($payout))->values(),
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'per_page' => $page->perPage(),
+                'total' => $page->total(),
+            ],
+        ]);
+    }
+
+    public function approvePayout(Request $request, PayoutRequest $payoutRequest): JsonResponse
+    {
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $payout = $this->financeService->approvePayout($payoutRequest, $request->user(), $validated['notes'] ?? null);
+
+        return response()->json([
+            'data' => $this->payoutPayload($payout),
+        ]);
+    }
+
+    public function rejectPayout(Request $request, PayoutRequest $payoutRequest): JsonResponse
+    {
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $payout = $this->financeService->rejectPayout($payoutRequest, $request->user(), $validated['notes'] ?? null);
+
+        return response()->json([
+            'data' => $this->payoutPayload($payout),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payoutPayload(PayoutRequest $payout): array
+    {
+        return [
+            'id' => $payout->id,
+            'amount' => (float) $payout->amount,
+            'status' => $payout->status,
+            'notes' => $payout->notes,
+            'requested_at' => $payout->requested_at?->toISOString(),
+            'processed_at' => $payout->processed_at?->toISOString(),
+            'doctor' => $payout->user ? [
+                'id' => $payout->user->id,
+                'name' => $payout->user->name,
+                'email' => $payout->user->email,
+            ] : null,
+        ];
     }
 
     /**

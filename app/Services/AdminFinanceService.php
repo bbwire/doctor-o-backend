@@ -4,8 +4,12 @@ namespace App\Services;
 
 use App\Models\ConsultationSettlement;
 use App\Models\InstitutionPayment;
+use App\Models\PayoutRequest;
+use App\Models\User;
 use App\Models\WalletTransaction;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class AdminFinanceService
 {
@@ -37,6 +41,7 @@ class AdminFinanceService
         $totalPlatformRevenue = (float) $settlementQuery->sum('platform_fee');
         $totalDoctorEarnings = (float) $settlementQuery->sum('doctor_earning');
         $totalInstitutionRevenue = (float) $institutionQuery->sum('amount');
+        $pendingPayouts = PayoutRequest::query()->where('status', 'pending');
 
         return [
             'total_patient_top_ups' => round($totalTopUps, 2),
@@ -44,7 +49,108 @@ class AdminFinanceService
             'total_platform_revenue' => round($totalPlatformRevenue, 2),
             'total_doctor_earnings' => round($totalDoctorEarnings, 2),
             'total_institution_revenue' => round($totalInstitutionRevenue, 2),
+            'pending_payout_count' => (clone $pendingPayouts)->count(),
+            'pending_payout_amount' => round((float) (clone $pendingPayouts)->sum('amount'), 2),
         ];
+    }
+
+    public function paginatePayouts(?string $status, int $perPage): LengthAwarePaginator
+    {
+        $query = PayoutRequest::query()
+            ->with('user:id,name,email')
+            ->orderByDesc('id');
+
+        if ($status) {
+            $query->where('status', $status);
+        }
+
+        return $query->paginate($perPage);
+    }
+
+    public function approvePayout(PayoutRequest $payout, User $actor, ?string $notes = null): PayoutRequest
+    {
+        return DB::transaction(function () use ($payout, $actor, $notes) {
+            $locked = PayoutRequest::query()->whereKey($payout->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'status' => ['This payment request has already been handled.'],
+                ]);
+            }
+
+            $doctor = User::query()->whereKey($locked->user_id)->lockForUpdate()->firstOrFail();
+            $balance = round((float) $doctor->doctor_wallet_balance, 2);
+            $amount = round((float) $locked->amount, 2);
+            if ($amount > $balance) {
+                throw ValidationException::withMessages([
+                    'amount' => ['The doctor no longer has enough balance for this request.'],
+                ]);
+            }
+
+            $doctor->doctor_wallet_balance = round($balance - $amount, 2);
+            $doctor->save();
+
+            $locked->status = 'approved';
+            $locked->processed_at = now();
+            $locked->processed_by = $actor->id;
+            $locked->notes = $notes;
+            $locked->save();
+
+            app(AuditLogService::class)->log(
+                $actor,
+                'payout.approved',
+                'Approved doctor payout of '.number_format($amount, 0).' UGX',
+                PayoutRequest::class,
+                $locked->id,
+                ['amount' => $amount, 'doctor_id' => $doctor->id]
+            );
+
+            app(NotificationService::class)->createForUser(
+                $doctor->id,
+                'payout_approved',
+                'Payout approved',
+                'Your payout of '.number_format($amount, 0).' UGX was approved.',
+                ['payout_request_id' => $locked->id]
+            );
+
+            return $locked->load('user:id,name,email');
+        });
+    }
+
+    public function rejectPayout(PayoutRequest $payout, User $actor, ?string $notes = null): PayoutRequest
+    {
+        return DB::transaction(function () use ($payout, $actor, $notes) {
+            $locked = PayoutRequest::query()->whereKey($payout->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'status' => ['This payment request has already been handled.'],
+                ]);
+            }
+
+            $locked->status = 'rejected';
+            $locked->processed_at = now();
+            $locked->processed_by = $actor->id;
+            $locked->notes = $notes;
+            $locked->save();
+
+            app(AuditLogService::class)->log(
+                $actor,
+                'payout.rejected',
+                'Rejected doctor payout of '.number_format((float) $locked->amount, 0).' UGX',
+                PayoutRequest::class,
+                $locked->id,
+                ['amount' => (float) $locked->amount, 'doctor_id' => $locked->user_id]
+            );
+
+            app(NotificationService::class)->createForUser(
+                (int) $locked->user_id,
+                'payout_rejected',
+                'Payout declined',
+                'Your payout of '.number_format((float) $locked->amount, 0).' UGX was declined.',
+                ['payout_request_id' => $locked->id]
+            );
+
+            return $locked->load('user:id,name,email');
+        });
     }
 
     /**
