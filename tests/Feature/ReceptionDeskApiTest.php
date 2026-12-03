@@ -132,6 +132,52 @@ class ReceptionDeskApiTest extends TestCase
         $this->getJson('/api/v1/admin/consultations')->assertForbidden();
     }
 
+    public function test_receptionist_can_text_a_patient_and_the_patient_can_reply(): void
+    {
+        $receptionist = User::factory()->receptionist()->create();
+        $patient = User::factory()->patient()->create();
+        $consultation = Consultation::factory()->create([
+            'patient_id' => $patient->id,
+            'status' => 'waiting',
+            'doctor_id' => null,
+        ]);
+
+        Sanctum::actingAs($receptionist);
+
+        $this->postJson("/api/v1/admin/consultations/{$consultation->id}/messages", [
+            'text' => 'Please come to the front desk.',
+        ])->assertCreated()
+            ->assertJsonPath('data.sender', 'reception')
+            ->assertJsonPath('data.text', 'Please come to the front desk.');
+
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $patient->id,
+            'type' => 'consultation_message',
+        ]);
+
+        $this->getJson("/api/v1/admin/patients/{$patient->id}/consultations")
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $consultation->id);
+
+        Sanctum::actingAs($patient);
+
+        $this->getJson("/api/v1/consultations/{$consultation->id}/messages")
+            ->assertOk()
+            ->assertJsonPath('data.0.sender', 'reception')
+            ->assertJsonPath('data.0.text', 'Please come to the front desk.');
+
+        $this->postJson("/api/v1/consultations/{$consultation->id}/messages", [
+            'text' => 'I am on my way.',
+        ])->assertCreated()
+            ->assertJsonPath('data.sender', 'patient');
+
+        Sanctum::actingAs($receptionist);
+
+        $this->getJson("/api/v1/admin/consultations/{$consultation->id}/messages")
+            ->assertOk()
+            ->assertJsonPath('data.1.text', 'I am on my way.');
+    }
+
     public function test_patient_cannot_use_the_reception_desk(): void
     {
         $patient = User::factory()->patient()->create();

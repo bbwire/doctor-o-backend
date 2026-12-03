@@ -60,6 +60,33 @@ class ReceptionDeskController extends Controller
         return new UserResource($user);
     }
 
+    public function patientConsultations(User $user): JsonResponse
+    {
+        abort_unless($user->isPatient(), 404);
+
+        $consultations = Consultation::query()
+            ->with('doctor:id,name')
+            ->where('patient_id', $user->id)
+            ->orderByDesc('scheduled_at')
+            ->limit(20)
+            ->get();
+
+        return response()->json([
+            'data' => $consultations->map(fn (Consultation $consultation) => [
+                'id' => $consultation->id,
+                'consultation_number' => $consultation->consultation_number,
+                'scheduled_at' => $consultation->scheduled_at?->toISOString(),
+                'consultation_type' => $consultation->consultation_type,
+                'status' => $consultation->status,
+                'reason' => $consultation->reason,
+                'doctor' => $consultation->doctor ? [
+                    'id' => $consultation->doctor->id,
+                    'name' => $consultation->doctor->name,
+                ] : null,
+            ])->values(),
+        ]);
+    }
+
     public function book(BookPatientRequest $request): JsonResponse
     {
         $validated = $request->validated();

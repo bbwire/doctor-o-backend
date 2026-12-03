@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Consultation;
 use App\Models\ConsultationMessage;
+use App\Services\NotificationService;
+use App\Support\AdminPermission;
 use App\Support\PublicStorageUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,16 +21,17 @@ class ConsultationMessageController extends Controller
     {
         $this->authorizeParticipant($request, $consultation);
 
-        $consultation->refresh();
+        return $this->messageIndex($request, $consultation);
+    }
 
-        $messages = $consultation->messages()
-            ->get()
-            ->map(fn (ConsultationMessage $m) => $this->formatMessage($request, $m));
+    /**
+     * Messages for reception. The patient sees these in the same consultation chat.
+     */
+    public function staffIndex(Request $request, Consultation $consultation): JsonResponse
+    {
+        $this->authorizeStaff($request);
 
-        return response()->json([
-            'data' => $messages,
-            'meta' => $this->chatPresenceMeta($consultation),
-        ]);
+        return $this->messageIndex($request, $consultation);
     }
 
     /**
@@ -88,40 +91,17 @@ class ConsultationMessageController extends Controller
         $user = $request->user();
         $sender = $user->id === (int) $consultation->doctor_id ? 'doctor' : 'patient';
 
-        $validated = $request->validate([
-            'text' => ['nullable', 'string', 'max:65535'],
-            // max is kilobytes (Laravel); 2048 KB = 2 MB
-            'image' => ['nullable', 'image', 'max:2048'],
-        ]);
+        return $this->persistMessage($request, $consultation, $sender, false);
+    }
 
-        $hasImage = $request->hasFile('image');
-        $textContent = trim((string) ($validated['text'] ?? ''));
+    /**
+     * Reception writes into the patient's consultation chat.
+     */
+    public function staffStore(Request $request, Consultation $consultation): JsonResponse
+    {
+        $this->authorizeStaff($request);
 
-        if (! $hasImage && $textContent === '') {
-            throw ValidationException::withMessages([
-                'text' => 'Enter a message or attach an image.',
-            ]);
-        }
-
-        $attachmentUrl = null;
-        if ($hasImage) {
-            $path = $request->file('image')->store(
-                'consultation-messages/' . $consultation->id,
-                'public'
-            );
-            $attachmentUrl = PublicStorageUrl::url($request, $path);
-        }
-
-        $message = $consultation->messages()->create([
-            'user_id' => $user->id,
-            'sender' => $sender,
-            'text' => $textContent,
-            'attachment_url' => $attachmentUrl,
-        ]);
-
-        return response()->json([
-            'data' => $this->formatMessage($request, $message),
-        ], 201);
+        return $this->persistMessage($request, $consultation, 'reception', true);
     }
 
     /**
@@ -153,6 +133,69 @@ class ConsultationMessageController extends Controller
         ];
     }
 
+    private function messageIndex(Request $request, Consultation $consultation): JsonResponse
+    {
+        $consultation->refresh();
+
+        $messages = $consultation->messages()
+            ->get()
+            ->map(fn (ConsultationMessage $m) => $this->formatMessage($request, $m));
+
+        return response()->json([
+            'data' => $messages,
+            'meta' => $this->chatPresenceMeta($consultation),
+        ]);
+    }
+
+    private function persistMessage(Request $request, Consultation $consultation, string $sender, bool $notifyPatient): JsonResponse
+    {
+        $validated = $request->validate([
+            'text' => ['nullable', 'string', 'max:65535'],
+            // max is kilobytes (Laravel); 2048 KB = 2 MB
+            'image' => ['nullable', 'image', 'max:2048'],
+        ]);
+
+        $hasImage = $request->hasFile('image');
+        $textContent = trim((string) ($validated['text'] ?? ''));
+
+        if (! $hasImage && $textContent === '') {
+            throw ValidationException::withMessages([
+                'text' => 'Enter a message or attach an image.',
+            ]);
+        }
+
+        $attachmentUrl = null;
+        if ($hasImage) {
+            $path = $request->file('image')->store(
+                'consultation-messages/' . $consultation->id,
+                'public'
+            );
+            $attachmentUrl = PublicStorageUrl::url($request, $path);
+        }
+
+        $message = $consultation->messages()->create([
+            'user_id' => $request->user()->id,
+            'sender' => $sender,
+            'text' => $textContent,
+            'attachment_url' => $attachmentUrl,
+        ]);
+
+        if ($notifyPatient) {
+            $preview = $textContent !== '' ? mb_substr($textContent, 0, 140) : 'Reception sent you a message.';
+            app(NotificationService::class)->createForUser(
+                (int) $consultation->patient_id,
+                'consultation_message',
+                'Message from reception',
+                $preview,
+                ['consultation_id' => $consultation->id]
+            );
+        }
+
+        return response()->json([
+            'data' => $this->formatMessage($request, $message),
+        ], 201);
+    }
+
     private function authorizeParticipant(Request $request, Consultation $consultation): void
     {
         $user = $request->user();
@@ -161,6 +204,14 @@ class ConsultationMessageController extends Controller
 
         if (! $isDoctor && ! $isPatient) {
             abort(403, 'You are not a participant in this consultation.');
+        }
+    }
+
+    private function authorizeStaff(Request $request): void
+    {
+        $user = $request->user();
+        if (! $user || ! $user->hasPermission(AdminPermission::VIEW_PATIENTS)) {
+            abort(403, 'You cannot message this patient.');
         }
     }
 }

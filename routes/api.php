@@ -150,7 +150,10 @@ Route::prefix('v1')->group(function () {
             Route::middleware('admin_permission:view_waiting_room')->get('waiting-room', [ReceptionDeskController::class, 'waitingRoom']);
             Route::middleware('admin_permission:view_patients')->group(function () {
                 Route::get('patients', [ReceptionDeskController::class, 'patients']);
+                Route::get('patients/{user}/consultations', [ReceptionDeskController::class, 'patientConsultations']);
                 Route::get('patients/{user}', [ReceptionDeskController::class, 'patient']);
+                Route::get('consultations/{consultation}/messages', [ConsultationMessageController::class, 'staffIndex']);
+                Route::post('consultations/{consultation}/messages', [ConsultationMessageController::class, 'staffStore']);
             });
             Route::middleware('admin_permission:book_patients')->post('bookings', [ReceptionDeskController::class, 'book']);
             Route::middleware('admin_permission:link_patients')->post('consultations/{consultation}/assign-doctor', [ReceptionDeskController::class, 'assignDoctor']);
