@@ -199,6 +199,8 @@ Route::prefix('v1')->group(function () {
                 Route::post('finance/payout-requests/{payoutRequest}/approve', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'approvePayout']);
                 Route::post('finance/payout-requests/{payoutRequest}/reject', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'rejectPayout']);
                 Route::get('finance/reconciliation', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'reconciliation']);
+                Route::post('finance/bank-accounts', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'storeBankAccount']);
+                Route::delete('finance/bank-accounts/{bankAccount}', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'destroyBankAccount']);
                 Route::post('finance/bank-transactions', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'storeBankTransaction']);
                 Route::delete('finance/bank-transactions/{bankTransaction}', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'destroyBankTransaction']);
                 Route::post('finance/bank-transactions/{bankTransaction}/match', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'matchBankTransaction']);

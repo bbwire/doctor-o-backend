@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class BankTransaction extends Model
 {
     protected $fillable = [
+        'bank_account_id',
         'transacted_on',
         'amount',
         'reference',
@@ -23,6 +24,11 @@ class BankTransaction extends Model
             'transacted_on' => 'date',
             'amount' => 'decimal:2',
         ];
+    }
+
+    public function bankAccount(): BelongsTo
+    {
+        return $this->belongsTo(BankAccount::class);
     }
 
     public function createdBy(): BelongsTo

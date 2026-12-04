@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\BankAccount;
 use App\Models\BankTransaction;
 use App\Models\PayoutRequest;
 use App\Models\WalletTopUp;
@@ -335,16 +336,54 @@ class FinanceController extends Controller
         $validated = $request->validate([
             'from' => ['required', 'date'],
             'to' => ['required', 'date', 'after_or_equal:from'],
+            'bank_account_id' => ['nullable', 'integer', 'exists:bank_accounts,id'],
         ]);
 
         return response()->json([
-            'data' => $this->reconciliation->statement($validated['from'], $validated['to']),
+            'data' => $this->reconciliation->statement(
+                $validated['from'],
+                $validated['to'],
+                isset($validated['bank_account_id']) ? (int) $validated['bank_account_id'] : null
+            ),
         ]);
+    }
+
+    public function storeBankAccount(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'account_number' => ['nullable', 'string', 'max:40'],
+        ]);
+
+        $accountNumber = $validated['account_number'] ?? null;
+        $accountNumber = is_string($accountNumber) ? trim($accountNumber) : '';
+
+        $account = $this->reconciliation->addAccount(
+            trim($validated['name']),
+            $accountNumber !== '' ? $accountNumber : null,
+            $request->user()
+        );
+
+        return response()->json([
+            'data' => [
+                'id' => $account->id,
+                'name' => $account->name,
+                'account_number' => $account->account_number,
+            ],
+        ], 201);
+    }
+
+    public function destroyBankAccount(BankAccount $bankAccount): JsonResponse
+    {
+        $this->reconciliation->deleteAccount($bankAccount);
+
+        return response()->json(['message' => 'Bank removed.']);
     }
 
     public function storeBankTransaction(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'bank_account_id' => ['required', 'integer', 'exists:bank_accounts,id'],
             'transacted_on' => ['required', 'date'],
             'amount' => ['required', 'numeric', 'min:1'],
             'reference' => ['nullable', 'string', 'max:120'],
