@@ -198,6 +198,11 @@ Route::prefix('v1')->group(function () {
                 Route::get('finance/payout-requests', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'payoutRequests']);
                 Route::post('finance/payout-requests/{payoutRequest}/approve', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'approvePayout']);
                 Route::post('finance/payout-requests/{payoutRequest}/reject', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'rejectPayout']);
+                Route::get('finance/reconciliation', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'reconciliation']);
+                Route::post('finance/bank-transactions', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'storeBankTransaction']);
+                Route::delete('finance/bank-transactions/{bankTransaction}', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'destroyBankTransaction']);
+                Route::post('finance/bank-transactions/{bankTransaction}/match', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'matchBankTransaction']);
+                Route::delete('finance/receipts/{walletTopUp}/match', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'unmatchReceipt']);
                 Route::post('finance/process-payouts', [\App\Http\Controllers\Api\Admin\FinanceController::class, 'processPayouts']);
             });
         });

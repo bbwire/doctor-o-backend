@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\BankTransaction;
 use App\Models\PayoutRequest;
+use App\Models\WalletTopUp;
 use App\Services\AdminFinanceService;
+use App\Services\BankReconciliationService;
 use App\Services\SettingsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +16,8 @@ class FinanceController extends Controller
 {
     public function __construct(
         private readonly AdminFinanceService $financeService,
-        private readonly SettingsService $settingsService
+        private readonly SettingsService $settingsService,
+        private readonly BankReconciliationService $reconciliation
     ) {}
 
     /**
@@ -324,6 +328,65 @@ class FinanceController extends Controller
                 'email' => $payout->user->email,
             ] : null,
         ];
+    }
+
+    public function reconciliation(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'from' => ['required', 'date'],
+            'to' => ['required', 'date', 'after_or_equal:from'],
+        ]);
+
+        return response()->json([
+            'data' => $this->reconciliation->statement($validated['from'], $validated['to']),
+        ]);
+    }
+
+    public function storeBankTransaction(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'transacted_on' => ['required', 'date'],
+            'amount' => ['required', 'numeric', 'min:1'],
+            'reference' => ['nullable', 'string', 'max:120'],
+            'description' => ['required', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $line = $this->reconciliation->addBankTransaction($validated, $request->user());
+
+        return response()->json([
+            'data' => [
+                'id' => $line->id,
+                'amount' => (float) $line->amount,
+                'transacted_on' => $line->transacted_on?->toDateString(),
+            ],
+        ], 201);
+    }
+
+    public function destroyBankTransaction(Request $request, BankTransaction $bankTransaction): JsonResponse
+    {
+        $this->reconciliation->deleteBankTransaction($bankTransaction, $request->user());
+
+        return response()->json(['message' => 'Bank deposit removed.']);
+    }
+
+    public function matchBankTransaction(Request $request, BankTransaction $bankTransaction): JsonResponse
+    {
+        $validated = $request->validate([
+            'wallet_topup_id' => ['required', 'integer', 'exists:wallet_topups,id'],
+        ]);
+
+        $topUp = WalletTopUp::query()->findOrFail($validated['wallet_topup_id']);
+        $this->reconciliation->match($bankTransaction, $topUp);
+
+        return response()->json(['message' => 'Pesapal receipt matched to the bank deposit.']);
+    }
+
+    public function unmatchReceipt(WalletTopUp $walletTopUp): JsonResponse
+    {
+        $this->reconciliation->unmatch($walletTopUp);
+
+        return response()->json(['message' => 'Match cleared.']);
     }
 
     /**

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class WalletTopUp extends Model
 {
@@ -34,6 +35,11 @@ class WalletTopUp extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function bankMatch(): HasOne
+    {
+        return $this->hasOne(BankTransactionMatch::class, 'wallet_topup_id');
     }
 }
 
